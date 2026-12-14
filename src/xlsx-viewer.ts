@@ -774,7 +774,7 @@ async function refreshCurrentFile() {
 
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    el.statusRight.textContent = `已刷新 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · Office Viewer v1.8.0`;
+    el.statusRight.textContent = `已刷新 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · Office Viewer v1.8.1`;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     el.statusRight.textContent = `刷新失败：${msg}`;
@@ -801,7 +801,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 const app = new App(
-  { name: "OfficeExcelViewer", version: "1.8.0" },
+  { name: "OfficeExcelViewer", version: "1.8.1" },
   {},
   { autoResize: false }
 );

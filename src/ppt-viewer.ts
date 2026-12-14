@@ -709,7 +709,7 @@ async function triggerPptPdfPreview(explicitPath?: string, saveBesideOriginal = 
       );
       if (overlayWasVisible && !manifest) void showLargeFilePanel();
     }
-    el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.0";
+    el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.1";
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     showNotice(`PowerPoint 导出 PDF 失败：${msg}`, [], "warn");
@@ -1114,7 +1114,7 @@ async function refreshCurrentFile() {
 
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    el.statusRight.textContent = `已刷新 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · Office Viewer v1.8.0`;
+    el.statusRight.textContent = `已刷新 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · Office Viewer v1.8.1`;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     showNotice(`刷新失败：${msg}`, [], "warn");
@@ -1178,7 +1178,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 const app = new App(
-  { name: "OfficePowerPointViewer", version: "1.8.0" },
+  { name: "OfficePowerPointViewer", version: "1.8.1" },
   {},
   { autoResize: false }
 );

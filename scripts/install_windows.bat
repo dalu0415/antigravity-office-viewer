@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal EnableDelayedExpansion
 
 echo ====================================================================
-echo   Antigravity Office ^& HTML Viewer v1.8.0 - Windows Offline Installer
+echo   Antigravity Office ^& HTML Viewer v1.8.1 - Windows Offline Installer
 echo   Supports: .docx / .doc / .xlsx / .xlsm / .xls / .pptx / .ppt / .html / .md
 echo ====================================================================
 echo.
@@ -70,7 +70,7 @@ if %errorlevel%==0 (
 )
 
 echo.
-echo [3/3] Installation complete (Office Viewer v1.8.0)!
+echo [3/3] Installation complete (Office Viewer v1.8.1)!
 echo.
 pause
 endlocal

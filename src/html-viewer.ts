@@ -108,6 +108,8 @@ let connected = false;
 let receivedInitialInput = false;
 let pendingIncoming: IncomingOpenPayload | null = null;
 let loadedKey: string | null = null;
+let lastHostResourceFile: FilePayload | null = null;
+let lastUnboundBytes: Uint8Array | null = null;
 
 let currentFileName = "HTML 页面";
 let currentLocalPath: string | null = null;
@@ -188,13 +190,74 @@ function decodeBase64ToUint8Array(base64: string): Uint8Array {
   return out;
 }
 
-async function sha256BytesHex(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const hashBuf = await crypto.subtle.digest("SHA-256", copy.buffer);
-  return Array.from(new Uint8Array(hashBuf))
-    .map((b) => b.toString(16).padStart(2, "0"))
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function sha256PureJsHex(bytes: Uint8Array): string {
+  const len = bytes.length;
+  const bitLenHi = Math.floor((len * 8) / 0x100000000);
+  const bitLenLo = (len * 8) >>> 0;
+  const paddedLen = ((len + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(paddedLen);
+  buf.set(bytes);
+  buf[len] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(paddedLen - 8, bitLenHi, false);
+  view.setUint32(paddedLen - 4, bitLenLo, false);
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const x = w[i - 15], y = w[i - 2];
+      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((v) => v.toString(16).padStart(8, "0"))
     .join("");
+}
+
+async function sha256BytesHex(bytes: Uint8Array): Promise<string> {
+  if (globalThis.crypto?.subtle?.digest) {
+    try {
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const hashBuf = await globalThis.crypto.subtle.digest("SHA-256", copy.buffer);
+      return Array.from(new Uint8Array(hashBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    } catch {
+      // fall back to pure-JS SHA-256
+    }
+  }
+  return sha256PureJsHex(bytes);
 }
 
 async function sha256TextHex(text: string): Promise<string> {
@@ -213,6 +276,13 @@ function setSaveStatus(
 ) {
   el.saveStatus.dataset.state = state;
   el.saveStatusText.textContent = text;
+  if (state === "unbound") {
+    el.saveStatus.title = "点击重新自动定位本地 HTML 路径（关联后可内联相对样式/图片并调用系统浏览器）";
+  } else if (currentLocalPath) {
+    el.saveStatus.title = `当前已关联：${currentLocalPath}（点击复制完整路径）`;
+  } else {
+    el.saveStatus.title = text;
+  }
 }
 
 function showNotice(
@@ -1096,9 +1166,10 @@ function applyLoadedHtmlBundle(opts: {
   fileDrawer?.renderActiveHighlight();
 
   if (currentLocalPath) {
+    lastUnboundBytes = null;
     setSaveStatus("clean", "已同步");
   } else {
-    setSaveStatus("unbound", "只读预览");
+    setSaveStatus("unbound", "定位中…");
   }
 
   renderActiveHtmlViews(Boolean(opts.preserveScroll));
@@ -1112,6 +1183,7 @@ async function openLocalHtmlFile(rawPath: string, preserveScroll = false) {
     const bundle = await callToolJson<HtmlBundleResult>("ov_read_html_bundle", {
       filePath: rawPath,
     });
+    lastHostResourceFile = null;
     loadedKey = `path:${bundle.filePath.toLowerCase()}`;
     hideNotice();
     applyLoadedHtmlBundle({
@@ -1131,79 +1203,40 @@ async function openLocalHtmlFile(rawPath: string, preserveScroll = false) {
   }
 }
 
-async function openHostResourceHtml(file: FilePayload) {
-  const uri = (file.resourceUri || "").trim();
-  const displayName = (file.name || "index.html").trim();
-
-  if (uri.toLowerCase().startsWith("file:///")) {
-    await openLocalHtmlFile(uri);
-    return;
-  }
-  if (!uri) {
-    void showWorkspacePicker();
-    return;
-  }
-
-  loadedKey = `uri:${uri}`;
-  showLoading("正在读取 HTML 页面…", displayName);
-
+async function resolveAndBindHtmlInBackground(opts: {
+  expectedKey: string;
+  displayName: string;
+  rawBytes: Uint8Array;
+  normalizedText: string;
+  resourceUri?: string;
+  contentUri?: string;
+  openPickerOnFail?: boolean;
+}): Promise<boolean> {
   try {
-    const result = await app.readServerResource({ uri });
-    const first = result?.contents?.[0];
-    if (!first) throw new Error("宿主未返回文件内容。");
-
-    let rawBytes: Uint8Array;
-    if ("blob" in first && typeof first.blob === "string") {
-      rawBytes = decodeBase64ToUint8Array(first.blob);
-    } else if ("text" in first && typeof first.text === "string") {
-      rawBytes = new TextEncoder().encode(first.text);
-    } else {
-      throw new Error("宿主返回了不支持的资源格式。");
-    }
-
-    const hasBom =
-      rawBytes.length >= 3 &&
-      rawBytes[0] === 0xef &&
-      rawBytes[1] === 0xbb &&
-      rawBytes[2] === 0xbf;
-    const rawText = new TextDecoder("utf-8").decode(hasBom ? rawBytes.subarray(3) : rawBytes);
-    const eol: "crlf" | "lf" = rawText.includes("\r\n") ? "crlf" : "lf";
-    const normalizedText = rawText.replace(/\r\n/g, "\n");
-
     const [contentSha256, normalizedSha256] = await Promise.all([
-      sha256BytesHex(rawBytes),
-      sha256TextHex(normalizedText),
+      sha256BytesHex(opts.rawBytes),
+      sha256TextHex(opts.normalizedText),
     ]);
-
-    // Render immediately first
-    applyLoadedHtmlBundle({
-      fileName: displayName,
-      localPath: null,
-      content: normalizedText,
-      eol,
-      hasBom,
-      sha256: contentSha256,
-    });
-
-    // Resolve real local disk path in background to inline relative CSS/images & enable browser launch / live save
     const resolved = await callToolJson<{
       exactMatches: WorkspaceFileEntry[];
       nameOnlyMatches: WorkspaceFileEntry[];
     }>("ov_resolve_html_resource", {
-      filename: displayName,
+      filename: opts.displayName,
       contentSha256,
       normalizedSha256,
-      resourceUri: uri,
+      sizeBytes: opts.rawBytes.byteLength,
+      resourceUri: opts.resourceUri,
+      contentUri: opts.contentUri,
     });
 
-    if (loadedKey !== `uri:${uri}`) return;
+    if (loadedKey !== opts.expectedKey) return false;
 
     if (resolved.exactMatches.length === 1) {
       const matchedPath = resolved.exactMatches[0].path;
       const bundle = await callToolJson<HtmlBundleResult>("ov_read_html_bundle", {
         filePath: matchedPath,
       });
-      if (loadedKey !== `uri:${uri}`) return;
+      if (loadedKey !== opts.expectedKey) return false;
       if (!hasDirtyChanges) {
         applyLoadedHtmlBundle({
           fileName: bundle.fileName,
@@ -1219,14 +1252,21 @@ async function openHostResourceHtml(file: FilePayload) {
       } else {
         currentLocalPath = bundle.filePath;
         baseSha256 = bundle.sha256;
+        lastUnboundBytes = null;
         inlinedStylesheets = bundle.inlinedStylesheets;
         inlinedAssets = bundle.inlinedAssets;
+        el.fileName.title = currentLocalPath;
         updateBrowserBtnState();
         renderActiveHtmlViews(true);
+        void saveCurrentHtml(false);
       }
-    } else if (resolved.exactMatches.length > 1) {
+      return true;
+    }
+
+    if (resolved.exactMatches.length > 1) {
+      setSaveStatus("unbound", "点击选择本地路径");
       showNotice(
-        `发现 ${resolved.exactMatches.length} 份内容相同的「${displayName}」，点击绑定本地路径即可加载相对路径图片/样式并启用浏览器打开：`,
+        `发现 ${resolved.exactMatches.length} 份内容相同的「${opts.displayName}」，点击关联本地路径即可加载相对样式/图片并启用浏览器打开：`,
         resolved.exactMatches.slice(0, 3).map((m, idx) => ({
           label: `${m.isArchive ? "[归档] " : ""}${m.path}`,
           primary: idx === 0,
@@ -1234,7 +1274,105 @@ async function openHostResourceHtml(file: FilePayload) {
         })),
         "warn"
       );
+      return false;
     }
+
+    setSaveStatus("unbound", "只读预览（点击定位）");
+    if (opts.openPickerOnFail) {
+      void showWorkspacePicker("请选择或粘贴当前 HTML 对应的本地文件路径：");
+    }
+    return false;
+  } catch {
+    setSaveStatus("unbound", "只读预览（点击定位）");
+    return false;
+  }
+}
+
+async function retryAutoResolveCurrentHtml(openPickerOnFail = false): Promise<boolean> {
+  if (currentLocalPath || !hasLoadedDoc) return Boolean(currentLocalPath);
+  const rawBytes = lastUnboundBytes || new TextEncoder().encode(currentContent);
+  const key = loadedKey || `mem:${currentFileName}`;
+  loadedKey = key;
+  setSaveStatus("unbound", "定位中…");
+  return resolveAndBindHtmlInBackground({
+    expectedKey: key,
+    displayName: currentFileName,
+    rawBytes,
+    normalizedText: currentContent,
+    resourceUri: lastHostResourceFile?.resourceUri,
+    openPickerOnFail,
+  });
+}
+
+async function openHostResourceHtml(file: FilePayload, preserveScroll = false) {
+  const uri = (file.resourceUri || "").trim();
+  const displayName = (file.name || "index.html").trim();
+
+  if (/^file:\/\//i.test(uri)) {
+    await openLocalHtmlFile(uri, preserveScroll);
+    return;
+  }
+  if (!uri) {
+    void showWorkspacePicker();
+    return;
+  }
+
+  lastHostResourceFile = { name: displayName, resourceUri: uri };
+  const expectedKey = `uri:${uri}`;
+  loadedKey = expectedKey;
+  if (!preserveScroll) {
+    showLoading("正在读取 HTML 页面…", displayName);
+  }
+
+  try {
+    const result = await app.readServerResource({ uri });
+    const first = result?.contents?.[0];
+    if (!first) throw new Error("宿主未返回文件内容。");
+
+    let rawBytes: Uint8Array;
+    if ("blob" in first && typeof first.blob === "string") {
+      rawBytes = decodeBase64ToUint8Array(first.blob);
+    } else if ("text" in first && typeof first.text === "string") {
+      rawBytes = new TextEncoder().encode(first.text);
+    } else {
+      throw new Error("宿主返回了不支持的资源格式。");
+    }
+
+    const contentUri =
+      "uri" in first && typeof (first as { uri?: unknown }).uri === "string"
+        ? ((first as { uri: string }).uri || "").trim()
+        : undefined;
+
+    const hasBom =
+      rawBytes.length >= 3 &&
+      rawBytes[0] === 0xef &&
+      rawBytes[1] === 0xbb &&
+      rawBytes[2] === 0xbf;
+    const rawText = new TextDecoder("utf-8").decode(hasBom ? rawBytes.subarray(3) : rawBytes);
+    const eol: "crlf" | "lf" = rawText.includes("\r\n") ? "crlf" : "lf";
+    const normalizedText = rawText.replace(/\r\n/g, "\n");
+    const contentSha256 = await sha256BytesHex(rawBytes);
+
+    lastUnboundBytes = rawBytes;
+    // Render immediately first
+    applyLoadedHtmlBundle({
+      fileName: displayName,
+      localPath: null,
+      content: normalizedText,
+      eol,
+      hasBom,
+      sha256: contentSha256,
+      preserveScroll,
+    });
+
+    await resolveAndBindHtmlInBackground({
+      expectedKey,
+      displayName,
+      rawBytes,
+      normalizedText,
+      resourceUri: uri,
+      contentUri,
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     void showWorkspacePicker(`读取宿主 HTML 资源失败：${msg}`);
@@ -1379,7 +1517,7 @@ async function showWorkspacePicker(subtitle = "实时扫描当前工作区与邻
   el.stateOverlay.classList.remove("hidden");
   el.stateOverlay.innerHTML = `
     <div class="state-card">
-      <div class="state-badge">HTML 页面预览 · v1.8.0</div>
+      <div class="state-badge">HTML 页面预览 · v1.8.1</div>
       <div class="state-title">工作区 HTML 文件实时快选</div>
       <div class="state-sub">${escapeHtml(subtitle)}</div>
       <div class="picker-search-row">
@@ -1477,14 +1615,25 @@ async function showWorkspacePicker(subtitle = "实时扫描当前工作区与邻
     const hasBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
     const text = new TextDecoder("utf-8").decode(hasBom ? buf.subarray(3) : buf);
     const eol: "crlf" | "lf" = text.includes("\r\n") ? "crlf" : "lf";
+    const normalizedText = text.replace(/\r\n/g, "\n");
     const sha = await sha256BytesHex(buf);
+    const expectedKey = `browser:${f.name}:${sha}`;
+    lastHostResourceFile = null;
+    lastUnboundBytes = buf;
+    loadedKey = expectedKey;
     applyLoadedHtmlBundle({
       fileName: f.name,
       localPath: null,
-      content: text.replace(/\r\n/g, "\n"),
+      content: normalizedText,
       eol,
       hasBom,
       sha256: sha,
+    });
+    await resolveAndBindHtmlInBackground({
+      expectedKey,
+      displayName: f.name,
+      rawBytes: buf,
+      normalizedText,
     });
   };
 
@@ -1549,7 +1698,7 @@ el.sourceEditor.addEventListener("input", () => {
     setSaveStatus("dirty", "未保存修改");
     scheduleAutoSave();
   } else {
-    setSaveStatus("unbound", "内存修改（未绑定路径）");
+    setSaveStatus("unbound", "内存修改（点击定位原文件）");
   }
   if (viewMode === "split") {
     if (splitRenderTimer) window.clearTimeout(splitRenderTimer);
@@ -1560,9 +1709,62 @@ el.sourceEditor.addEventListener("input", () => {
   }
 });
 
+el.saveStatus.addEventListener("click", () => {
+  if (!currentLocalPath) {
+    if (hasLoadedDoc) {
+      void retryAutoResolveCurrentHtml(true);
+    } else {
+      void showWorkspacePicker();
+    }
+    return;
+  }
+  const prevText = el.saveStatusText.textContent || "已同步";
+  void (async () => {
+    await copyTextSafe(currentLocalPath!);
+    el.saveStatusText.textContent = "已复制路径";
+    window.setTimeout(() => {
+      if (el.saveStatusText.textContent === "已复制路径") {
+        el.saveStatusText.textContent = prevText;
+      }
+    }, 1200);
+  })();
+});
+
 async function refreshFromDisk() {
   void fileDrawer?.refreshIfOpen();
   if (!currentLocalPath) {
+    if (lastHostResourceFile?.resourceUri) {
+      if (hasDirtyChanges) {
+        showNotice(
+          "当前源码有未保存的修改，是否放弃修改并重新读取最新内容？",
+          [
+            {
+              label: "放弃并刷新",
+              primary: true,
+              onClick: () => {
+                hideNotice();
+                void openHostResourceHtml(lastHostResourceFile!, true);
+              },
+            },
+          ],
+          "warn"
+        );
+        return;
+      }
+      await openHostResourceHtml(lastHostResourceFile, true);
+      if (currentLocalPath) {
+        setSaveStatus("clean", `已刷新 ${formatClock(new Date())}`);
+      }
+      return;
+    }
+    if (hasLoadedDoc) {
+      const bound = await retryAutoResolveCurrentHtml(false);
+      if (bound && currentLocalPath && !hasDirtyChanges) {
+        await openLocalHtmlFile(currentLocalPath, true);
+        setSaveStatus("clean", `已刷新 ${formatClock(new Date())}`);
+      }
+      return;
+    }
     void showWorkspacePicker();
     return;
   }
@@ -1663,7 +1865,7 @@ window.addEventListener("keydown", (e) => {
 // ============================================================================
 
 const app = new App(
-  { name: "OfficeHtmlViewer", version: "1.8.0" },
+  { name: "OfficeHtmlViewer", version: "1.8.1" },
   {},
   { autoResize: false }
 );

@@ -24,7 +24,7 @@ $Dest = Join-Path $PluginsDir 'office-viewer'
 
 Write-Host ''
 Write-Host '====================================================================' -ForegroundColor Cyan
-Write-Host '  Antigravity Office, HTML Viewer & Markdown Live Editor v1.8.0' -ForegroundColor Cyan
+Write-Host '  Antigravity Office, HTML Viewer & Markdown Live Editor v1.8.1' -ForegroundColor Cyan
 Write-Host '====================================================================' -ForegroundColor Cyan
 
 $TmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ov-install-" + [guid]::NewGuid().ToString('N').Substring(0, 10))
@@ -132,7 +132,7 @@ try {
   }
 
   Write-Host ''
-  Write-Host 'SUCCESS! Installed Office Viewer v1.8.0 to:' -ForegroundColor Green
+  Write-Host 'SUCCESS! Installed Office Viewer v1.8.1 to:' -ForegroundColor Green
   Write-Host "  $Dest"
   Write-Host ''
   Write-Host 'Next steps:'

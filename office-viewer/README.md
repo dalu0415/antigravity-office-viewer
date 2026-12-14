@@ -9,7 +9,7 @@
 <p><sub>Word (<code>.docx</code> / <code>.doc</code>) &bull; Excel (<code>.xlsx</code> / <code>.xlsm</code> / <code>.xls</code>) &bull; PowerPoint (<code>.pptx</code> / <code>.ppt</code>) &bull; HTML (<code>.html</code> / <code>.htm</code>) &bull; Live Markdown Editor (<code>.md</code> / <code>.markdown</code>) &bull; Live Disk File Switcher</sub></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v1.8.0-2563eb?style=flat-square" alt="Version v1.8.0" />
+  <img src="https://img.shields.io/badge/version-v1.8.1-2563eb?style=flat-square" alt="Version v1.8.1" />
   <img src="https://img.shields.io/badge/Antigravity_Desktop-v2.34.0+-4285F4?style=flat-square" alt="Antigravity Desktop v2.34.0+" />
   <img src="https://img.shields.io/badge/Context_Overhead-0_Skills_%C2%B7_0_Rules-0f766e?style=flat-square" alt="0 Skills · 0 Rules" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square" alt="MIT License" /></a>
@@ -129,7 +129,7 @@ agy plugin validate ./office-viewer --strict
 
 Released under the [MIT License](./LICENSE).
 
-Originally forked and evolved from [`jyzhu-lab/antigravity-office-viewer`](https://github.com/jyzhu-lab/antigravity-office-viewer) (`v1.4.0`, MIT License by JY Zhu), with major upgrades across `v1.5.0–v1.8.0` including:
+Originally forked and evolved from [`jyzhu-lab/antigravity-office-viewer`](https://github.com/jyzhu-lab/antigravity-office-viewer) (`v1.4.0`, MIT License by JY Zhu), with major upgrades across `v1.5.0–v1.8.1` including:
 - **Markdown WYSIWYG Live Editor &amp; HTML Shadow-DOM Viewer** (`view_md` &amp; `view_html` file + `aux_pane` entrypoints, block-mapped byte-lossless Markdown dirty writeback, Shadow-DOM isolated HTML preview with automatic relative local CSS/SVG/image inlining &amp; live split editor, 20 inlined KaTeX `.woff2` fonts, `2.5s` external hot-sync &amp; optimistic locking);
 - **Universal Zero-Cache Live File Switcher (`文件`)** across all 5 viewers (`fs.readdirSync` real-time sibling/workspace discovery with same-format &amp; cross-format tab opening);
 - **Word Layout &amp; Pagination Overhaul** (true multi-page &amp; section-break restoration, CJK/Latin `useFELayout` `1.30×` font metrics, `:where()` `Normal` style cascade fix, dynamic `PAGE`/`NUMPAGES`/`fldSimple` header/footer resolution, `<w:outlineLvl>` outline bookmarks, wide form-table paper-edge protection, WCAG luminance-aware dark paper);

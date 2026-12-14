@@ -148,6 +148,12 @@
       background: var(--bg-secondary);
       border: 1px solid var(--border);
       flex-shrink: 0;
+      cursor: pointer;
+      user-select: none;
+    }
+    .save-status:hover {
+      border-color: var(--accent);
+      color: var(--text-primary);
     }
 
     .save-dot {
@@ -1187,12 +1193,23 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
       padding: 4px 12px;
       font-size: 11px;
       color: var(--text-secondary);
       background: var(--bg-primary);
       border-top: 1px solid var(--border);
       flex-shrink: 0;
+    }
+    #status-left {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #status-right {
+      flex-shrink: 0;
+      white-space: nowrap;
     }
 
     .hidden { display: none !important; }
@@ -1311,7 +1328,7 @@
 
     <div class="statusbar">
       <span id="status-left">就绪</span>
-      <span id="status-right">Markdown 实时直编 · Office Viewer v1.8.0</span>
+      <span id="status-right">Markdown 实时直编 · Office Viewer v1.8.1</span>
     </div>
   </div>
   <!-- INLINE_SCRIPT -->

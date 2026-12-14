@@ -28,7 +28,7 @@ trap cleanup EXIT
 
 echo ""
 echo "============================================================"
-echo "  Antigravity Office Viewer & Markdown Live Editor v1.8.0"
+echo "  Antigravity Office Viewer & Markdown Live Editor v1.8.1"
 echo "============================================================"
 
 SRC_BUNDLE=""
@@ -116,5 +116,5 @@ if [[ ! -x "/Applications/LibreOffice.app/Contents/MacOS/soffice" ]] && ! comman
 fi
 
 echo ""
-echo "SUCCESS! Installed Office Viewer v1.8.0 to: ${DEST}"
+echo "SUCCESS! Installed Office Viewer v1.8.1 to: ${DEST}"
 echo "Open or refresh Antigravity Desktop to preview Office files and live-edit Markdown in the side panel."

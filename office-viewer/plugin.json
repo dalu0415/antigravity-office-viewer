@@ -3,7 +3,7 @@
   "name": "office-viewer",
   "displayName": "Office, HTML Viewer & Markdown Live Editor",
   "description": "Offline Office & HTML viewer plus live WYSIWYG Markdown editor for Antigravity's side panel — preview Word (.docx/.doc with 360 DPI MathType & pagination), Excel (.xlsx/.xlsm/.xls), PowerPoint (.pptx/.ppt), HTML (.html/.htm with Shadow DOM isolation & local CSS/image inlining), and directly edit Markdown (.md/.markdown) with offline KaTeX, lossless auto-save & live disk scanning.",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "license": "MIT",
   "keywords": [
     "antigravity",
@@ -20,16 +20,11 @@
     "katex",
     "html"
   ],
-  "author": {
-    "name": "dalu0415",
-    "url": "https://github.com/dalu0415"
-  },
+  "author": "Office Viewer Contributors",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open the Markdown Live Editor to render and directly edit a .md or .markdown file in the side panel (offline KaTeX & lossless auto-save)",
     "Open the Word Document Viewer to preview a .docx or .doc file (including MathType equations, pagination, or >10 MiB files)",
     "Open the Excel, PowerPoint, or HTML Viewer to inspect .xlsx/.xlsm/.xls sheets, .pptx/.ppt slides, or .html/.htm pages in the side panel"
-  ],
-  "homepage": "https://github.com/dalu0415/antigravity-office-viewer",
-  "repository": "https://github.com/dalu0415/antigravity-office-viewer"
+  ]
 }

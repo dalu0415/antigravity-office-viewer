@@ -9,7 +9,7 @@
 <p><sub>Word (<code>.docx</code> / <code>.doc</code>) &bull; Excel (<code>.xlsx</code> / <code>.xlsm</code> / <code>.xls</code>) &bull; PowerPoint (<code>.pptx</code> / <code>.ppt</code>) &bull; HTML (<code>.html</code> / <code>.htm</code>) &bull; Markdown 渲染页直编 (<code>.md</code> / <code>.markdown</code>) &bull; 五端实时扫盘切换</sub></p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v1.8.0-2563eb?style=flat-square" alt="Version v1.8.0" />
+  <img src="https://img.shields.io/badge/version-v1.8.1-2563eb?style=flat-square" alt="Version v1.8.1" />
   <img src="https://img.shields.io/badge/Antigravity_Desktop-v2.34.0+-4285F4?style=flat-square" alt="Antigravity Desktop v2.34.0+" />
   <img src="https://img.shields.io/badge/上下文开销-0_Skills_%C2%B7_0_Rules-0f766e?style=flat-square" alt="0 Skills · 0 Rules" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square" alt="MIT License" /></a>
@@ -120,4 +120,4 @@ agy plugin validate ./office-viewer --strict
 
 本项目基于 [MIT License](./LICENSE) 开源。
 
-底座源自 [`jyzhu-lab/antigravity-office-viewer`](https://github.com/jyzhu-lab/antigravity-office-viewer)（`v1.4.0`，MIT，作者 JY Zhu），在此基础上完成了 `v1.5.0–v1.8.0` 的系统性重构与扩展（新增 Markdown 所见即所得无损直编与全内联离线 KaTeX、HTML Shadow-DOM 隔离离线预览与本地资源内联及分栏直改、五端通用零缓存实时扫盘「文件」抽屉、Word 多页与精确中西文行高/动态页眉页脚/`outlineLvl` 大纲/宽表单保护、修根 Word COM `[ref]0` 僵尸进程泄漏、SheetJS `0.20.3` 升级与跨页合并修复、跨平台 LibreOffice + `pdftoppm` PPT 逐页切图回退、五端 `F5` 一键刷新与窄侧栏两行顶栏优化）。
+底座源自 [`jyzhu-lab/antigravity-office-viewer`](https://github.com/jyzhu-lab/antigravity-office-viewer)（`v1.4.0`，MIT，作者 JY Zhu），在此基础上完成了 `v1.5.0–v1.8.1` 的系统性重构与扩展（新增 Markdown 所见即所得无损直编与全内联离线 KaTeX、HTML Shadow-DOM 隔离离线预览与本地资源内联及分栏直改、五端通用零缓存实时扫盘「文件」抽屉、Word 多页与精确中西文行高/动态页眉页脚/`outlineLvl` 大纲/宽表单保护、修根 Word COM `[ref]0` 僵尸进程泄漏、SheetJS `0.20.3` 升级与跨页合并修复、跨平台 LibreOffice + `pdftoppm` PPT 逐页切图回退、五端 `F5` 一键刷新与窄侧栏两行顶栏优化）。

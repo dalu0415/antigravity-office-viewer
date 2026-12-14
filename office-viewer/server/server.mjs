@@ -17006,6 +17006,7 @@ var import_jszip = __toESM(require_lib3());
 import crypto from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26796,6 +26797,7 @@ var StdioServerTransport = class {
 };
 
 // src/server.ts
+var nodeDynamicRequire = createRequire(import.meta.url);
 var execFileAsync = promisify(execFile);
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
 var UI_DIR = path.resolve(__dirname, "..", "ui");
@@ -26862,6 +26864,14 @@ var SKIP_DIR_NAMES = /* @__PURE__ */ new Set([
   ".hg",
   "$recycle.bin",
   "system volume information",
+  "windows",
+  "program files",
+  "program files (x86)",
+  "programdata",
+  "perflogs",
+  "recovery",
+  "msocache",
+  "config.msi",
   "npm-cache",
   "office-viewer-build",
   "office-viewer-cache",
@@ -26872,22 +26882,102 @@ var SKIP_DIR_NAMES = /* @__PURE__ */ new Set([
   ".next",
   "anaconda3",
   "miniconda3",
-  "appdata"
+  "appdata",
+  "ms-playwright",
+  "ms-playwright-mcp",
+  "library",
+  "applications",
+  "system",
+  "proc",
+  "sys",
+  "dev",
+  "run",
+  "snap"
 ]);
+var PLUGIN_SELF_ROOT = path.resolve(__dirname, "..");
+function isPluginOrInternalCwd(dirPath) {
+  const norm = path.resolve(dirPath).replace(/\\/g, "/").toLowerCase();
+  const selfNorm = PLUGIN_SELF_ROOT.replace(/\\/g, "/").toLowerCase();
+  if (norm === selfNorm || norm.startsWith(selfNorm + "/")) return true;
+  if (norm.includes("/.gemini/config/plugins/")) return true;
+  if (norm.includes("/appdata/local/programs/antigravity")) return true;
+  return false;
+}
 function ensureCacheDirs() {
   fs.mkdirSync(DEFAULT_CACHE_DIR, { recursive: true });
   fs.mkdirSync(TMP_DIR, { recursive: true });
+}
+function normalizeDriveLetterCase(p) {
+  if (process.platform === "win32" && /^[a-z]:[\\/]/.test(p)) {
+    return p[0].toUpperCase() + p.slice(1);
+  }
+  return p;
+}
+function decodeUriPathCandidate(rawUri) {
+  const trimmed = rawUri.trim();
+  if (!trimmed) return null;
+  if (/^file:\/\//i.test(trimmed)) {
+    try {
+      return normalizeDriveLetterCase(fileURLToPath(trimmed));
+    } catch {
+      try {
+        let rest = decodeURIComponent(trimmed.replace(/^file:\/\/(?:localhost)?/i, ""));
+        if (/^\/[A-Za-z]:[\\/]/.test(rest)) rest = rest.slice(1);
+        return normalizeDriveLetterCase(path.normalize(rest));
+      } catch {
+        return null;
+      }
+    }
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      for (const key of ["path", "file", "filePath", "uri"]) {
+        const qv = u.searchParams.get(key);
+        if (qv) {
+          const nested = decodeUriPathCandidate(qv);
+          if (nested) return nested;
+          if (/^[A-Za-z]:[\\/]/.test(qv) || qv.startsWith("/")) {
+            return path.normalize(qv);
+          }
+        }
+      }
+      let p = decodeURIComponent(u.pathname || "");
+      if (/^\/[A-Za-z]:[\\/]/.test(p)) {
+        return path.normalize(p.slice(1));
+      }
+      if (process.platform !== "win32" && p.startsWith("/") && p.length > 1) {
+        return path.normalize(p);
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function tryExtractLocalPathFromUri(rawUri, allowed) {
+  if (!rawUri || !rawUri.trim()) return null;
+  const candidate = decodeUriPathCandidate(rawUri);
+  if (!candidate) return null;
+  try {
+    const ext = path.extname(candidate).toLowerCase();
+    if (!allowed.has(ext)) return null;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return path.resolve(candidate);
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 function cleanUserPath(raw) {
   let s = raw.trim();
   if (s.startsWith('"') && s.endsWith('"') || s.startsWith("'") && s.endsWith("'")) {
     s = s.slice(1, -1).trim();
   }
-  if (s.startsWith("file:///")) {
-    try {
-      return fileURLToPath(s);
-    } catch {
-    }
+  if (/^file:\/\//i.test(s)) {
+    const decoded = decodeUriPathCandidate(s);
+    if (decoded) return decoded;
   }
   return path.normalize(s);
 }
@@ -26962,30 +27052,170 @@ function makeShortDir(dirPath) {
   if (parts.length <= 3) return dirPath;
   return `\u2026${path.sep}${parts.slice(-3).join(path.sep)}`;
 }
-async function getActiveWorkspaceRoots() {
-  try {
-    const caps = server.getClientCapabilities();
-    if (!caps?.roots) return [];
-    const res = await Promise.race([
-      server.listRoots(),
-      new Promise((resolve) => setTimeout(() => resolve(null), 600))
-    ]);
-    if (!res || !Array.isArray(res.roots)) return [];
-    const dirs = [];
-    for (const r of res.roots) {
-      if (!r?.uri || !r.uri.startsWith("file://")) continue;
+var cachedHostDbRoots = { ts: 0, dirs: [] };
+function findAntigravitySummariesDb() {
+  if (process.env.OFFICE_VIEWER_DISABLE_HOST_DB === "1") return null;
+  const candidates = [];
+  if (PLUGIN_DATA_ARG && PLUGIN_DATA_ARG.trim()) {
+    candidates.push(path.resolve(PLUGIN_DATA_ARG, "..", "..", "conversation_summaries.db"));
+  }
+  candidates.push(path.join(os.homedir(), ".gemini", "antigravity", "conversation_summaries.db"));
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
+    } catch {
+    }
+  }
+  return null;
+}
+function discoverAntigravityWorkspaceRoots() {
+  const now = Date.now();
+  if (now - cachedHostDbRoots.ts < 1500) {
+    return cachedHostDbRoots.dirs;
+  }
+  const dbPath = findAntigravitySummariesDb();
+  if (!dbPath) {
+    cachedHostDbRoots = { ts: now, dirs: [] };
+    return [];
+  }
+  const dirs = [];
+  const seen = /* @__PURE__ */ new Set();
+  const addFileUri = (uri) => {
+    const local = decodeUriPathCandidate(uri);
+    if (!local) return;
+    const resolved = path.resolve(local);
+    const key = resolved.toLowerCase();
+    if (seen.has(key)) return;
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+        seen.add(key);
+        dirs.push(resolved);
+      }
+    } catch {
+    }
+  };
+  let sqliteSucceeded = false;
+  if (process.env.OFFICE_VIEWER_FORCE_DB_FALLBACK !== "1") {
+    try {
+      const sqliteMod = nodeDynamicRequire("node:sqlite");
+      if (sqliteMod?.DatabaseSync) {
+        const db = new sqliteMod.DatabaseSync(dbPath, { open: true, readOnly: true });
+        try {
+          const rows = db.prepare(
+            "SELECT workspace_uris FROM conversation_summaries WHERE length(workspace_uris) > 2 ORDER BY last_modified_time DESC LIMIT 45"
+          ).all();
+          for (const row of rows) {
+            if (!row?.workspace_uris) continue;
+            try {
+              const parsed = JSON.parse(row.workspace_uris);
+              if (Array.isArray(parsed)) {
+                for (const u of parsed) {
+                  if (typeof u === "string") addFileUri(u);
+                }
+              }
+            } catch {
+            }
+            if (dirs.length >= 18) break;
+          }
+          sqliteSucceeded = true;
+        } finally {
+          try {
+            db.close();
+          } catch {
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  if (!sqliteSucceeded) {
+    for (const fileToScan of [`${dbPath}-wal`, dbPath]) {
       try {
-        const local = fileURLToPath(r.uri);
-        if (fs.existsSync(local) && fs.statSync(local).isDirectory()) {
-          dirs.push(path.resolve(local));
+        if (!fs.existsSync(fileToScan)) continue;
+        const st = fs.statSync(fileToScan);
+        if (!st.isFile() || st.size <= 0 || st.size > 128 * 1024 * 1024) continue;
+        const rawText = fs.readFileSync(fileToScan).toString("latin1");
+        const wsRe = /\["(file:\/\/\/[^"\],\s]+)"/g;
+        const hits = [];
+        let m;
+        while ((m = wsRe.exec(rawText)) !== null) {
+          hits.push(m[1]);
+        }
+        for (let i = hits.length - 1; i >= 0 && dirs.length < 24; i--) {
+          addFileUri(hits[i]);
         }
       } catch {
       }
     }
-    return dirs;
-  } catch {
-    return [];
   }
+  cachedHostDbRoots = { ts: now, dirs };
+  return dirs;
+}
+function isCompactProjectParentDir(parentDir, maxChildDirs = 40) {
+  try {
+    const entries = fs.readdirSync(parentDir, { withFileTypes: true });
+    let dirCount = 0;
+    for (const e of entries) {
+      if (!e.isSymbolicLink() && e.isDirectory()) {
+        dirCount++;
+        if (dirCount > maxChildDirs) return false;
+      }
+    }
+    return dirCount > 0;
+  } catch {
+    return false;
+  }
+}
+function expandWorkspaceWithSiblingParents(wsRoots, wsDepth = 7, parentDepth = 4) {
+  const out = [];
+  const homeLower = path.resolve(os.homedir()).toLowerCase();
+  for (const r of wsRoots) {
+    out.push({ dir: r, maxDepth: wsDepth });
+  }
+  for (const r of wsRoots.slice(0, 6)) {
+    const parent = path.dirname(r);
+    if (!parent || parent === r || path.dirname(parent) === parent) continue;
+    const parentLower = path.resolve(parent).toLowerCase();
+    const baseNameLower = path.basename(parent).toLowerCase();
+    if (parentLower === homeLower || baseNameLower === "users" || baseNameLower === "home") continue;
+    if (!isCompactProjectParentDir(parent, 40)) continue;
+    out.push({ dir: parent, maxDepth: parentDepth });
+  }
+  return out;
+}
+async function getActiveWorkspaceRoots() {
+  const merged = [];
+  const seen = /* @__PURE__ */ new Set();
+  const pushDir = (d) => {
+    const resolved = path.resolve(d);
+    const key = resolved.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push(resolved);
+  };
+  try {
+    const caps = server.getClientCapabilities();
+    if (caps?.roots) {
+      const res = await Promise.race([
+        server.listRoots(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 600))
+      ]);
+      if (res && Array.isArray(res.roots)) {
+        for (const r of res.roots) {
+          if (!r?.uri || !r.uri.startsWith("file://")) continue;
+          const local = decodeUriPathCandidate(r.uri);
+          if (local && fs.existsSync(local) && fs.statSync(local).isDirectory()) {
+            pushDir(local);
+          }
+        }
+      }
+    }
+  } catch {
+  }
+  for (const d of discoverAntigravityWorkspaceRoots()) {
+    pushDir(d);
+  }
+  return merged;
 }
 function scanRootsForFilename(roots, targetName, maxMatches = 40, budgetMs = 2500) {
   const matches = [];
@@ -27016,30 +27246,33 @@ function scanRootsForFilename(roots, targetName, maxMatches = 40, budgetMs = 250
     }
   };
   const deadline = Date.now() + budgetMs;
+  const queue = [];
   for (const root of roots) {
-    if (Date.now() > deadline || matches.length >= maxMatches) break;
+    if (!fs.existsSync(root.dir)) continue;
     searchedRoots.push(root.dir);
-    const queue = [{ dir: root.dir, depth: 0 }];
-    while (queue.length > 0 && Date.now() <= deadline && matches.length < maxMatches) {
-      const cur = queue.shift();
-      let entries;
-      try {
-        entries = fs.readdirSync(cur.dir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const entry of entries) {
-        if (Date.now() > deadline || matches.length >= maxMatches) break;
-        const lower = entry.name.toLowerCase();
-        if (entry.isFile()) {
-          if (entry.name.startsWith("~$")) continue;
-          if (!targetName || lower === targetName) {
-            pushIfValid(path.join(cur.dir, entry.name));
-          }
-        } else if (entry.isDirectory() && cur.depth < root.maxDepth) {
-          if (SKIP_DIR_NAMES.has(lower) || lower.startsWith(".")) continue;
-          queue.push({ dir: path.join(cur.dir, entry.name), depth: cur.depth + 1 });
+    queue.push({ dir: root.dir, depth: 0, maxDepth: root.maxDepth });
+  }
+  let qIdx = 0;
+  while (qIdx < queue.length && Date.now() <= deadline && matches.length < maxMatches) {
+    const cur = queue[qIdx++];
+    let entries;
+    try {
+      entries = fs.readdirSync(cur.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (Date.now() > deadline || matches.length >= maxMatches) break;
+      if (entry.isSymbolicLink()) continue;
+      const lower = entry.name.toLowerCase();
+      if (entry.isFile()) {
+        if (entry.name.startsWith("~$")) continue;
+        if (!targetName || lower === targetName) {
+          pushIfValid(path.join(cur.dir, entry.name));
         }
+      } else if (entry.isDirectory() && cur.depth < cur.maxDepth) {
+        if (SKIP_DIR_NAMES.has(lower) || lower.startsWith(".")) continue;
+        queue.push({ dir: path.join(cur.dir, entry.name), depth: cur.depth + 1, maxDepth: cur.maxDepth });
       }
     }
   }
@@ -27085,9 +27318,9 @@ function getBroadSearchRoots() {
     }
   }
   candidates.push(
-    { dir: path.join(home, "Desktop"), maxDepth: 3 },
-    { dir: path.join(home, "Documents"), maxDepth: 3 },
-    { dir: path.join(home, "Downloads"), maxDepth: 2 },
+    { dir: path.join(home, "Desktop"), maxDepth: 4 },
+    { dir: path.join(home, "Documents"), maxDepth: 4 },
+    { dir: path.join(home, "Downloads"), maxDepth: 3 },
     { dir: path.join(home, "OneDrive"), maxDepth: 3 }
   );
   const roots = [];
@@ -27102,6 +27335,55 @@ function getBroadSearchRoots() {
     }
   }
   return roots;
+}
+function getSafeLocalDriveShallowRoots() {
+  const topDirs = [];
+  const pushNonSymlinkSubdirs = (baseRoot, extraSkip) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(baseRoot, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+      const lower = entry.name.toLowerCase();
+      if (lower.startsWith(".") || SKIP_DIR_NAMES.has(lower) || extraSkip.has(lower)) continue;
+      const full = path.join(baseRoot, entry.name);
+      try {
+        const st = fs.statSync(full);
+        let childCount = 0;
+        try {
+          childCount = fs.readdirSync(full).length;
+        } catch {
+          childCount = 9999;
+        }
+        topDirs.push({ dir: full, mtimeMs: st.mtimeMs, childCount });
+      } catch {
+      }
+    }
+  };
+  if (process.platform === "win32") {
+    const winRootSkip = /* @__PURE__ */ new Set(["users", "inetpub", "intel", "amd", "nvidia", "temp", "tmp"]);
+    for (let code = 67; code <= 90; code++) {
+      const driveRoot = `${String.fromCharCode(code)}:\\`;
+      try {
+        if (!fs.existsSync(driveRoot)) continue;
+      } catch {
+        continue;
+      }
+      pushNonSymlinkSubdirs(driveRoot, winRootSkip);
+    }
+  } else {
+    pushNonSymlinkSubdirs(os.homedir(), /* @__PURE__ */ new Set(["onedrive"]));
+  }
+  topDirs.sort((a, b) => {
+    const aHuge = a.childCount > 250 ? 1 : 0;
+    const bHuge = b.childCount > 250 ? 1 : 0;
+    if (aHuge !== bHuge) return aHuge - bHuge;
+    return b.mtimeMs - a.mtimeMs;
+  });
+  return topDirs.slice(0, 250).map((d) => ({ dir: d.dir, maxDepth: 6 }));
 }
 function applySizeFilter(rawMatches, minSizeBytes) {
   if (!minSizeBytes || minSizeBytes <= 0) {
@@ -27169,7 +27451,7 @@ async function locateFilesAsync(opts) {
   }
   if (opts.scope !== "all" && (activeWorkspaceRoots.length > 0 || recentOpenedDirs.size > 0)) {
     const tier1 = dedupeRootList([
-      ...activeWorkspaceRoots.map((dir) => ({ dir, maxDepth: 6 })),
+      ...expandWorkspaceWithSiblingParents(activeWorkspaceRoots, 6, 4),
       ...[...recentOpenedDirs].map((dir) => ({ dir, maxDepth: 5 }))
     ]);
     const scan2 = scanRootsForFilename(tier1, targetName);
@@ -27199,8 +27481,21 @@ async function locateFilesAsync(opts) {
     }
   }
   const broadRoots = getBroadSearchRoots();
-  const scan = scanRootsForFilename(broadRoots, targetName);
-  const filtered = applySizeFilter(scan.matches, opts.minSizeBytes);
+  let scan = scanRootsForFilename(broadRoots, targetName);
+  let filtered = applySizeFilter(scan.matches, opts.minSizeBytes);
+  if (filtered.matches.length === 0 && targetName) {
+    const driveScan = scanRootsForFilename(dedupeRootList(getSafeLocalDriveShallowRoots()), targetName, 24, 1600);
+    if (driveScan.matches.length > 0) {
+      scan = {
+        matches: driveScan.matches,
+        searchedRoots: [...scan.searchedRoots, ...driveScan.searchedRoots]
+      };
+      filtered = applySizeFilter(scan.matches, opts.minSizeBytes);
+    }
+  }
+  if (filtered.matches.length === 1) {
+    rememberRecentDir(filtered.matches[0].path);
+  }
   return {
     ...filtered,
     scopeUsed: "all",
@@ -28224,6 +28519,11 @@ function resolveStagedFile(token) {
 function isArchiveOrBackupPath(filePath) {
   return /(?:^|[\\/])(releases|_retired|backups?|archives?|_config_backups|superseded)(?:[\\/]|$)/i.test(filePath);
 }
+function isDeferredScanDirName(lowerName) {
+  return /^(releases|_retired|backups?|archives?|_config_backups|superseded|repos|mirrors|vendor|third_party)$/i.test(
+    lowerName
+  );
+}
 function sha256Buffer(buf) {
   return crypto.createHash("sha256").update(buf).digest("hex");
 }
@@ -28237,6 +28537,7 @@ function scanRootsForMarkdown(roots, opts = {}) {
   const query = (opts.query || "").trim().toLowerCase();
   const maxCollect = opts.maxCollect ?? 1500;
   const budgetMs = opts.budgetMs ?? 2500;
+  const maxDirsPerRoot = opts.maxDirsPerRoot ?? 2e4;
   const files = [];
   const seen = /* @__PURE__ */ new Set();
   const searchedRoots = [];
@@ -28276,35 +28577,63 @@ ${fullPath}`.toLowerCase();
     }
   };
   const deadline = Date.now() + budgetMs;
+  const dirCountByRoot = /* @__PURE__ */ new Map();
+  const queue = [];
   for (const root of roots) {
-    if (Date.now() > deadline || files.length >= maxCollect) break;
     const resolvedRoot = path.resolve(root.dir);
     if (!fs.existsSync(resolvedRoot)) continue;
     searchedRoots.push(resolvedRoot);
-    const queue = [{ dir: resolvedRoot, depth: 0 }];
-    while (queue.length > 0 && Date.now() <= deadline && files.length < maxCollect) {
-      const cur = queue.shift();
-      let entries;
-      try {
-        entries = fs.readdirSync(cur.dir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const entry of entries) {
-        if (Date.now() > deadline || files.length >= maxCollect) break;
-        const lower = entry.name.toLowerCase();
-        if (entry.isFile()) {
-          if (entry.name.startsWith("~$") || /\.ovtmp_[a-f0-9]+$/i.test(entry.name)) continue;
-          const ext = path.extname(lower);
-          if (!ALLOWED_MD_EXTS.has(ext)) continue;
-          if (exactName && lower !== exactName) continue;
-          pushIfValid(path.join(cur.dir, entry.name), resolvedRoot);
-        } else if (entry.isDirectory() && cur.depth < root.maxDepth) {
-          if (SKIP_DIR_NAMES.has(lower)) continue;
-          if (lower.startsWith(".") && !MD_ALLOW_DOT_DIRS.has(lower)) continue;
-          queue.push({ dir: path.join(cur.dir, entry.name), depth: cur.depth + 1 });
+    dirCountByRoot.set(resolvedRoot, 1);
+    queue.push({ dir: resolvedRoot, depth: 0, maxDepth: root.maxDepth, rootDir: resolvedRoot });
+  }
+  let qIdx = 0;
+  while (qIdx < queue.length && Date.now() <= deadline && files.length < maxCollect) {
+    const cur = queue[qIdx++];
+    let entries;
+    try {
+      entries = fs.readdirSync(cur.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const deferredDirs = [];
+    for (const entry of entries) {
+      if (Date.now() > deadline || files.length >= maxCollect) break;
+      if (entry.isSymbolicLink()) continue;
+      const lower = entry.name.toLowerCase();
+      if (entry.isFile()) {
+        if (entry.name.startsWith("~$") || /\.ovtmp_[a-f0-9]+$/i.test(entry.name)) continue;
+        const ext = path.extname(lower);
+        if (!ALLOWED_MD_EXTS.has(ext)) continue;
+        if (exactName && lower !== exactName) continue;
+        pushIfValid(path.join(cur.dir, entry.name), cur.rootDir);
+      } else if (entry.isDirectory() && cur.depth < cur.maxDepth) {
+        if (SKIP_DIR_NAMES.has(lower)) continue;
+        if (lower.startsWith(".") && !MD_ALLOW_DOT_DIRS.has(lower)) continue;
+        if (isDeferredScanDirName(lower)) {
+          deferredDirs.push(path.join(cur.dir, entry.name));
+          continue;
         }
+        const used = dirCountByRoot.get(cur.rootDir) || 0;
+        if (used >= maxDirsPerRoot) continue;
+        dirCountByRoot.set(cur.rootDir, used + 1);
+        queue.push({
+          dir: path.join(cur.dir, entry.name),
+          depth: cur.depth + 1,
+          maxDepth: cur.maxDepth,
+          rootDir: cur.rootDir
+        });
       }
+    }
+    for (const d of deferredDirs) {
+      const used = dirCountByRoot.get(cur.rootDir) || 0;
+      if (used >= maxDirsPerRoot) break;
+      dirCountByRoot.set(cur.rootDir, used + 1);
+      queue.push({
+        dir: d,
+        depth: cur.depth + 1,
+        maxDepth: cur.maxDepth,
+        rootDir: cur.rootDir
+      });
     }
   }
   files.sort((a, b) => b.mtimeMs - a.mtimeMs);
@@ -28384,8 +28713,8 @@ async function listMarkdownFilesAsync(opts) {
   }
   const rootCandidates = [];
   if (activeWorkspaceRoots.length > 0) {
-    for (const r of activeWorkspaceRoots) rootCandidates.push({ dir: r, maxDepth: 7 });
-  } else {
+    rootCandidates.push(...expandWorkspaceWithSiblingParents(activeWorkspaceRoots.slice(0, 6), 7, 4));
+  } else if (!isPluginOrInternalCwd(process.cwd())) {
     rootCandidates.push({ dir: process.cwd(), maxDepth: 6 });
   }
   if (pinnedDir) {
@@ -28393,6 +28722,9 @@ async function listMarkdownFilesAsync(opts) {
   }
   for (const d of recentOpenedDirs) {
     rootCandidates.push({ dir: d, maxDepth: 5 });
+  }
+  if (rootCandidates.length === 0) {
+    rootCandidates.push(...getBroadSearchRoots());
   }
   const roots = dedupeRootList(rootCandidates);
   const scan = scanRootsForMarkdown(roots, { query });
@@ -28404,30 +28736,44 @@ async function listMarkdownFilesAsync(opts) {
     pinnedDir
   };
 }
+function isSizePlausibleForTextHash(fileSize, expectedBytes) {
+  if (fileSize > 25 * 1024 * 1024) return false;
+  if (typeof expectedBytes !== "number" || !Number.isFinite(expectedBytes) || expectedBytes < 0) {
+    return true;
+  }
+  if (fileSize === expectedBytes) return true;
+  const minPlausible = Math.max(0, Math.floor(expectedBytes * 0.48) - 16);
+  const maxPlausible = expectedBytes * 2 + 16;
+  return fileSize >= minPlausible && fileSize <= maxPlausible;
+}
 async function resolveMarkdownResourceAsync(opts) {
   const targetName = path.basename((opts.filename || "").trim());
   const rawHash = (opts.contentSha256 || "").trim().toLowerCase();
   const normHash = (opts.normalizedSha256 || "").trim().toLowerCase();
-  if (opts.resourceUri && opts.resourceUri.trim().toLowerCase().startsWith("file:///")) {
+  for (const rawU of [opts.resourceUri, opts.contentUri]) {
+    const extracted = tryExtractLocalPathFromUri(rawU, ALLOWED_MD_EXTS);
+    if (!extracted) continue;
     try {
-      const local = cleanUserPath(opts.resourceUri);
-      const ext = path.extname(local).toLowerCase();
-      if (ALLOWED_MD_EXTS.has(ext) && fs.existsSync(local) && fs.statSync(local).isFile()) {
-        const st = fs.statSync(local);
-        const buf = fs.readFileSync(local);
-        const dir = path.dirname(local);
+      const st = fs.statSync(extracted);
+      const buf = fs.readFileSync(extracted);
+      const fileSha = sha256Buffer(buf);
+      const fileNormSha = sha256NormalizedText(buf);
+      const hashOk = !rawHash && !normHash || fileSha === rawHash || fileNormSha === normHash || fileNormSha === rawHash;
+      if (hashOk) {
+        rememberRecentDir(extracted);
+        const dir = path.dirname(extracted);
         const entry = {
-          path: local,
-          name: path.basename(local),
+          path: extracted,
+          name: path.basename(extracted),
           dir,
           shortDir: makeShortDir(dir),
-          relPath: path.basename(local),
+          relPath: path.basename(extracted),
           rootDir: dir,
-          isArchive: isArchiveOrBackupPath(local),
+          isArchive: isArchiveOrBackupPath(extracted),
           sizeBytes: st.size,
           mtimeMs: st.mtimeMs,
           mtimeIso: new Date(st.mtimeMs).toISOString(),
-          sha256: sha256Buffer(buf)
+          sha256: fileSha
         };
         return { exactMatches: [entry], nameOnlyMatches: [], resolvedBy: "fileUri" };
       }
@@ -28437,27 +28783,31 @@ async function resolveMarkdownResourceAsync(opts) {
   const activeWorkspaceRoots = await getActiveWorkspaceRoots();
   const pinnedDir = loadPinnedDir();
   const wsRootsLower = activeWorkspaceRoots.map((r) => path.resolve(r).toLowerCase());
-  const tier1Candidates = activeWorkspaceRoots.length > 0 ? [
-    ...activeWorkspaceRoots.map((dir) => ({ dir, maxDepth: 7 })),
-    ...pinnedDir ? [{ dir: pinnedDir, maxDepth: 7 }] : []
-  ] : [
+  const hotWorkspaces = activeWorkspaceRoots.slice(0, 5);
+  const olderWorkspaces = activeWorkspaceRoots.slice(5);
+  const tier1HotRoots = dedupeRootList([
+    ...[...recentOpenedDirs].map((dir) => ({ dir, maxDepth: 6 })),
     ...pinnedDir ? [{ dir: pinnedDir, maxDepth: 7 }] : [],
-    { dir: process.cwd(), maxDepth: 6 }
-  ];
-  const primaryRoots = dedupeRootList(tier1Candidates);
-  const primaryScan = scanRootsForMarkdown(primaryRoots, {
-    exactFilename: targetName,
-    maxCollect: 200,
-    budgetMs: 2500
-  });
+    ...expandWorkspaceWithSiblingParents(hotWorkspaces, 7, 4),
+    ...!isPluginOrInternalCwd(process.cwd()) ? [{ dir: process.cwd(), maxDepth: 6 }] : []
+  ]);
   const seenPaths = /* @__PURE__ */ new Set();
   const exactMatches = [];
   const nameOnlyMatches = [];
   const classify = (list) => {
-    for (const item of list) {
+    const ordered = [...list].sort((a, b) => {
+      const aExact = typeof opts.sizeBytes === "number" && a.sizeBytes === opts.sizeBytes ? 0 : 1;
+      const bExact = typeof opts.sizeBytes === "number" && b.sizeBytes === opts.sizeBytes ? 0 : 1;
+      return aExact - bExact;
+    });
+    for (const item of ordered) {
       const key = item.path.toLowerCase();
       if (seenPaths.has(key)) continue;
       seenPaths.add(key);
+      if (!isSizePlausibleForTextHash(item.sizeBytes, opts.sizeBytes)) {
+        nameOnlyMatches.push(item);
+        continue;
+      }
       try {
         const buf = fs.readFileSync(item.path);
         const fileRawSha = sha256Buffer(buf);
@@ -28478,24 +28828,41 @@ async function resolveMarkdownResourceAsync(opts) {
       }
     }
   };
-  classify(primaryScan.files);
-  if (exactMatches.length === 0 && activeWorkspaceRoots.length > 0) {
-    const cwdRoots = dedupeRootList([{ dir: process.cwd(), maxDepth: 6 }]);
-    const cwdScan = scanRootsForMarkdown(cwdRoots, {
+  if (tier1HotRoots.length > 0) {
+    const hotScan = scanRootsForMarkdown(tier1HotRoots, {
       exactFilename: targetName,
-      maxCollect: 100,
-      budgetMs: 1500
+      maxCollect: 200,
+      budgetMs: 2e3
     });
-    classify(cwdScan.files);
+    classify(hotScan.files);
+  }
+  if (exactMatches.length === 0 && olderWorkspaces.length > 0) {
+    const olderRoots = dedupeRootList(olderWorkspaces.map((dir) => ({ dir, maxDepth: 6 })));
+    const olderScan = scanRootsForMarkdown(olderRoots, {
+      exactFilename: targetName,
+      maxCollect: 120,
+      budgetMs: 1400
+    });
+    classify(olderScan.files);
   }
   if (exactMatches.length === 0) {
     const broadRoots = dedupeRootList(getBroadSearchRoots());
     const broadScan = scanRootsForMarkdown(broadRoots, {
       exactFilename: targetName,
       maxCollect: 100,
-      budgetMs: 2e3
+      budgetMs: 1500
     });
     classify(broadScan.files);
+  }
+  if (exactMatches.length === 0 && targetName) {
+    const driveRoots = dedupeRootList(getSafeLocalDriveShallowRoots());
+    const driveScan = scanRootsForMarkdown(driveRoots, {
+      exactFilename: targetName,
+      maxCollect: 80,
+      budgetMs: 2800,
+      maxDirsPerRoot: 800
+    });
+    classify(driveScan.files);
   }
   const sortMatches = (list) => {
     list.sort((a, b) => {
@@ -28697,6 +29064,7 @@ function scanRootsForWorkspaceFiles(roots, opts = {}) {
   const query = (opts.query || "").trim().toLowerCase();
   const maxCollect = opts.maxCollect ?? 1600;
   const budgetMs = opts.budgetMs ?? 2600;
+  const maxDirsPerRoot = opts.maxDirsPerRoot ?? 2e4;
   const files = [];
   const seen = /* @__PURE__ */ new Set();
   const searchedRoots = [];
@@ -28748,37 +29116,65 @@ ${fullPath}`.toLowerCase();
     }
   };
   const deadline = Date.now() + budgetMs;
+  const dirCountByRoot = /* @__PURE__ */ new Map();
+  const queue = [];
   for (const root of roots) {
-    if (Date.now() > deadline || files.length >= maxCollect) break;
     const resolvedRoot = path.resolve(root.dir);
     if (!fs.existsSync(resolvedRoot)) continue;
     searchedRoots.push(resolvedRoot);
-    const queue = [{ dir: resolvedRoot, depth: 0 }];
-    while (queue.length > 0 && Date.now() <= deadline && files.length < maxCollect) {
-      const cur = queue.shift();
-      let entries;
-      try {
-        entries = fs.readdirSync(cur.dir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const entry of entries) {
-        if (Date.now() > deadline || files.length >= maxCollect) break;
-        const lower = entry.name.toLowerCase();
-        if (entry.isFile()) {
-          if (entry.name.startsWith("~$") || /\.ovtmp_[a-f0-9]+$/i.test(entry.name)) continue;
-          const ext = path.extname(lower);
-          const cat = classifyWorkspaceExt(ext);
-          if (!cat) continue;
-          if (wantedCat && cat !== wantedCat) continue;
-          if (exactName && lower !== exactName) continue;
-          pushIfValid(path.join(cur.dir, entry.name), resolvedRoot);
-        } else if (entry.isDirectory() && cur.depth < root.maxDepth) {
-          if (SKIP_DIR_NAMES.has(lower)) continue;
-          if (lower.startsWith(".") && !MD_ALLOW_DOT_DIRS.has(lower)) continue;
-          queue.push({ dir: path.join(cur.dir, entry.name), depth: cur.depth + 1 });
+    dirCountByRoot.set(resolvedRoot, 1);
+    queue.push({ dir: resolvedRoot, depth: 0, maxDepth: root.maxDepth, rootDir: resolvedRoot });
+  }
+  let qIdx = 0;
+  while (qIdx < queue.length && Date.now() <= deadline && files.length < maxCollect) {
+    const cur = queue[qIdx++];
+    let entries;
+    try {
+      entries = fs.readdirSync(cur.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const deferredDirs = [];
+    for (const entry of entries) {
+      if (Date.now() > deadline || files.length >= maxCollect) break;
+      if (entry.isSymbolicLink()) continue;
+      const lower = entry.name.toLowerCase();
+      if (entry.isFile()) {
+        if (entry.name.startsWith("~$") || /\.ovtmp_[a-f0-9]+$/i.test(entry.name)) continue;
+        const ext = path.extname(lower);
+        const cat = classifyWorkspaceExt(ext);
+        if (!cat) continue;
+        if (wantedCat && cat !== wantedCat) continue;
+        if (exactName && lower !== exactName) continue;
+        pushIfValid(path.join(cur.dir, entry.name), cur.rootDir);
+      } else if (entry.isDirectory() && cur.depth < cur.maxDepth) {
+        if (SKIP_DIR_NAMES.has(lower)) continue;
+        if (lower.startsWith(".") && !MD_ALLOW_DOT_DIRS.has(lower)) continue;
+        if (isDeferredScanDirName(lower)) {
+          deferredDirs.push(path.join(cur.dir, entry.name));
+          continue;
         }
+        const used = dirCountByRoot.get(cur.rootDir) || 0;
+        if (used >= maxDirsPerRoot) continue;
+        dirCountByRoot.set(cur.rootDir, used + 1);
+        queue.push({
+          dir: path.join(cur.dir, entry.name),
+          depth: cur.depth + 1,
+          maxDepth: cur.maxDepth,
+          rootDir: cur.rootDir
+        });
       }
+    }
+    for (const d of deferredDirs) {
+      const used = dirCountByRoot.get(cur.rootDir) || 0;
+      if (used >= maxDirsPerRoot) break;
+      dirCountByRoot.set(cur.rootDir, used + 1);
+      queue.push({
+        dir: d,
+        depth: cur.depth + 1,
+        maxDepth: cur.maxDepth,
+        rootDir: cur.rootDir
+      });
     }
   }
   files.sort((a, b) => {
@@ -28870,8 +29266,8 @@ async function listWorkspaceFilesAsync(opts) {
     }
   }
   if (activeWorkspaceRoots.length > 0) {
-    for (const r of activeWorkspaceRoots) rootCandidates.push({ dir: r, maxDepth: 7 });
-  } else {
+    rootCandidates.push(...expandWorkspaceWithSiblingParents(activeWorkspaceRoots.slice(0, 6), 7, 4));
+  } else if (!isPluginOrInternalCwd(process.cwd())) {
     rootCandidates.push({ dir: process.cwd(), maxDepth: 6 });
   }
   if (pinnedDir) {
@@ -28879,6 +29275,9 @@ async function listWorkspaceFilesAsync(opts) {
   }
   for (const d of recentOpenedDirs) {
     rootCandidates.push({ dir: d, maxDepth: 5 });
+  }
+  if (rootCandidates.length === 0) {
+    rootCandidates.push(...getBroadSearchRoots());
   }
   const roots = dedupeRootList(rootCandidates);
   const scan = scanRootsForWorkspaceFiles(roots, { category, query });
@@ -29069,20 +29468,23 @@ async function resolveHtmlResourceAsync(opts) {
   const targetName = path.basename((opts.filename || "").trim());
   const rawHash = (opts.contentSha256 || "").trim().toLowerCase();
   const normHash = (opts.normalizedSha256 || "").trim().toLowerCase();
-  if (opts.resourceUri && opts.resourceUri.trim().toLowerCase().startsWith("file:///")) {
+  for (const rawU of [opts.resourceUri, opts.contentUri]) {
+    const local = tryExtractLocalPathFromUri(rawU, ALLOWED_HTML_EXTS);
+    if (!local) continue;
     try {
-      const local = cleanUserPath(opts.resourceUri);
-      const ext = path.extname(local).toLowerCase();
-      if (ALLOWED_HTML_EXTS.has(ext) && fs.existsSync(local) && fs.statSync(local).isFile()) {
+      const st = fs.statSync(local);
+      const buf = fs.readFileSync(local);
+      const fileSha = sha256Buffer(buf);
+      const fileNormSha = sha256NormalizedText(buf);
+      const hashOk = !rawHash && !normHash || fileSha === rawHash || fileNormSha === normHash || fileNormSha === rawHash;
+      if (hashOk) {
         rememberRecentDir(local);
-        const st = fs.statSync(local);
-        const buf = fs.readFileSync(local);
         const dir = path.dirname(local);
         const entry = {
           path: local,
           fileUri: pathToFileURL(local).href,
           name: path.basename(local),
-          ext,
+          ext: path.extname(local).toLowerCase(),
           category: "html",
           dir,
           shortDir: makeShortDir(dir),
@@ -29092,7 +29494,7 @@ async function resolveHtmlResourceAsync(opts) {
           sizeBytes: st.size,
           mtimeMs: st.mtimeMs,
           mtimeIso: new Date(st.mtimeMs).toISOString(),
-          sha256: sha256Buffer(buf)
+          sha256: fileSha
         };
         return { exactMatches: [entry], nameOnlyMatches: [], resolvedBy: "fileUri" };
       }
@@ -29102,20 +29504,31 @@ async function resolveHtmlResourceAsync(opts) {
   const activeWorkspaceRoots = await getActiveWorkspaceRoots();
   const pinnedDir = loadPinnedDir();
   const wsRootsLower = activeWorkspaceRoots.map((r) => path.resolve(r).toLowerCase());
-  const tier1 = dedupeRootList([
-    ...activeWorkspaceRoots.map((dir) => ({ dir, maxDepth: 7 })),
+  const hotWorkspaces = activeWorkspaceRoots.slice(0, 5);
+  const olderWorkspaces = activeWorkspaceRoots.slice(5);
+  const tier1Hot = dedupeRootList([
+    ...[...recentOpenedDirs].map((dir) => ({ dir, maxDepth: 6 })),
     ...pinnedDir ? [{ dir: pinnedDir, maxDepth: 7 }] : [],
-    ...[...recentOpenedDirs].map((dir) => ({ dir, maxDepth: 5 })),
-    ...activeWorkspaceRoots.length === 0 ? [{ dir: process.cwd(), maxDepth: 6 }] : []
+    ...expandWorkspaceWithSiblingParents(hotWorkspaces, 7, 4),
+    ...!isPluginOrInternalCwd(process.cwd()) ? [{ dir: process.cwd(), maxDepth: 6 }] : []
   ]);
   const seenPaths = /* @__PURE__ */ new Set();
   const exactMatches = [];
   const nameOnlyMatches = [];
   const classify = (list) => {
-    for (const item of list) {
+    const ordered = [...list].sort((a, b) => {
+      const aExact = typeof opts.sizeBytes === "number" && a.sizeBytes === opts.sizeBytes ? 0 : 1;
+      const bExact = typeof opts.sizeBytes === "number" && b.sizeBytes === opts.sizeBytes ? 0 : 1;
+      return aExact - bExact;
+    });
+    for (const item of ordered) {
       const key = item.path.toLowerCase();
       if (seenPaths.has(key)) continue;
       seenPaths.add(key);
+      if (!isSizePlausibleForTextHash(item.sizeBytes, opts.sizeBytes)) {
+        nameOnlyMatches.push(item);
+        continue;
+      }
       try {
         const buf = fs.readFileSync(item.path);
         const fileRawSha = sha256Buffer(buf);
@@ -29133,14 +29546,27 @@ async function resolveHtmlResourceAsync(opts) {
       }
     }
   };
-  classify(
-    scanRootsForWorkspaceFiles(tier1, {
-      category: "html",
-      exactFilename: targetName,
-      maxCollect: 200,
-      budgetMs: 2500
-    }).files
-  );
+  if (tier1Hot.length > 0) {
+    classify(
+      scanRootsForWorkspaceFiles(tier1Hot, {
+        category: "html",
+        exactFilename: targetName,
+        maxCollect: 200,
+        budgetMs: 2e3
+      }).files
+    );
+  }
+  if (exactMatches.length === 0 && olderWorkspaces.length > 0) {
+    const olderRoots = dedupeRootList(olderWorkspaces.map((dir) => ({ dir, maxDepth: 6 })));
+    classify(
+      scanRootsForWorkspaceFiles(olderRoots, {
+        category: "html",
+        exactFilename: targetName,
+        maxCollect: 120,
+        budgetMs: 1400
+      }).files
+    );
+  }
   if (exactMatches.length === 0) {
     const broadRoots = dedupeRootList(getBroadSearchRoots());
     classify(
@@ -29148,7 +29574,19 @@ async function resolveHtmlResourceAsync(opts) {
         category: "html",
         exactFilename: targetName,
         maxCollect: 100,
-        budgetMs: 2e3
+        budgetMs: 1500
+      }).files
+    );
+  }
+  if (exactMatches.length === 0 && targetName) {
+    const driveRoots = dedupeRootList(getSafeLocalDriveShallowRoots());
+    classify(
+      scanRootsForWorkspaceFiles(driveRoots, {
+        category: "html",
+        exactFilename: targetName,
+        maxCollect: 80,
+        budgetMs: 2800,
+        maxDirsPerRoot: 800
       }).files
     );
   }
@@ -29631,7 +30069,8 @@ var TOOLS = [
         contentSha256: { type: "string" },
         normalizedSha256: { type: "string" },
         sizeBytes: { type: "number" },
-        resourceUri: { type: "string" }
+        resourceUri: { type: "string" },
+        contentUri: { type: "string" }
       },
       required: ["filename", "contentSha256"]
     },
@@ -29724,7 +30163,9 @@ var TOOLS = [
         filename: { type: "string" },
         contentSha256: { type: "string" },
         normalizedSha256: { type: "string" },
-        resourceUri: { type: "string" }
+        sizeBytes: { type: "number" },
+        resourceUri: { type: "string" },
+        contentUri: { type: "string" }
       },
       required: ["filename", "contentSha256"]
     },
@@ -29792,7 +30233,7 @@ var TOOLS = [
 var server = new Server(
   {
     name: "office-viewer",
-    version: "1.8.0"
+    version: "1.8.1"
   },
   {
     capabilities: {
@@ -29853,12 +30294,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const filename = typeof args.filename === "string" ? args.filename : "";
       const contentSha256 = typeof args.contentSha256 === "string" ? args.contentSha256 : "";
       const normalizedSha256 = typeof args.normalizedSha256 === "string" ? args.normalizedSha256 : void 0;
+      const sizeBytes = typeof args.sizeBytes === "number" ? args.sizeBytes : void 0;
       const resourceUri = typeof args.resourceUri === "string" ? args.resourceUri : void 0;
+      const contentUri = typeof args.contentUri === "string" ? args.contentUri : void 0;
       const res = await resolveHtmlResourceAsync({
         filename,
         contentSha256,
         normalizedSha256,
-        resourceUri
+        sizeBytes,
+        resourceUri,
+        contentUri
       });
       return {
         content: [{ type: "text", text: `Resolved ${res.exactMatches.length} HTML match(es) for ${filename}.` }],
@@ -29936,12 +30381,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const normalizedSha256 = typeof args.normalizedSha256 === "string" ? args.normalizedSha256 : void 0;
       const sizeBytes = typeof args.sizeBytes === "number" ? args.sizeBytes : void 0;
       const resourceUri = typeof args.resourceUri === "string" ? args.resourceUri : void 0;
+      const contentUri = typeof args.contentUri === "string" ? args.contentUri : void 0;
       const res = await resolveMarkdownResourceAsync({
         filename,
         contentSha256,
         normalizedSha256,
         sizeBytes,
-        resourceUri
+        resourceUri,
+        contentUri
       });
       return {
         content: [{ type: "text", text: `Resolved ${res.exactMatches.length} exact match(es) for ${filename}.` }],

@@ -3278,14 +3278,14 @@ async function triggerWordPdfPreview(
         "info"
       );
     }
-    el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.0";
+    el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.1";
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (overlayWasVisible && !currentBytes) {
       showLargeFilePanel(msg);
     } else {
       showNotice(`Word 转 PDF 失败：${msg}`, [], "warn");
-      el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.0";
+      el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.1";
     }
   } finally {
     pdfBusy = false;
@@ -3443,7 +3443,7 @@ async function applyLoadedBytes(bytes: Uint8Array, displayName: string, forceRef
   updateDocBadge(isLegacyDoc);
   el.fileName.textContent = displayName;
   el.fileMeta.textContent = formatBytes(bytes.byteLength);
-  el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.0";
+  el.statusRight.textContent = "离线只读预览 · Office Viewer v1.8.1";
   updatePdfButtonState();
 
   if (bytes.byteLength === 0) {
@@ -4021,7 +4021,7 @@ async function refreshCurrentFile() {
 
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    el.statusRight.textContent = `已刷新 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · Office Viewer v1.8.0`;
+    el.statusRight.textContent = `已刷新 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · Office Viewer v1.8.1`;
   } catch (err) {
     preserveScrollOnRender = null;
     const msg = err instanceof Error ? err.message : String(err);
@@ -4131,7 +4131,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 const app = new App(
-  { name: "OfficeWordViewer", version: "1.8.0" },
+  { name: "OfficeWordViewer", version: "1.8.1" },
   {},
   { autoResize: false }
 );

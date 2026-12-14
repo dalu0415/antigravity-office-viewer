@@ -35,10 +35,10 @@ else
   cp -R "${SRC}/assets" "${DEST}/assets"
   cp -R "${SRC}/server" "${DEST}/server"
   cp -R "${SRC}/ui" "${DEST}/ui"
-  echo "Installed Office Viewer v1.8.0 to: ${DEST}"
+  echo "Installed Office Viewer v1.8.1 to: ${DEST}"
 fi
 
 if command -v agy >/dev/null 2>&1; then
   agy plugin validate "${DEST}" --strict
 fi
-echo "Done! Reopen or refresh Antigravity App to use Office Viewer v1.8.0."
+echo "Done! Reopen or refresh Antigravity App to use Office Viewer v1.8.1."
