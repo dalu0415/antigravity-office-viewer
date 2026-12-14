@@ -1,0 +1,30 @@
+{
+  "name": "antigravity-office-viewer",
+  "version": "1.8.0",
+  "description": "Offline Office, HTML & live WYSIWYG Markdown viewer/editor plugin (MCP App) for Google Antigravity — preview Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls), PowerPoint (.pptx/.ppt), HTML (.html/.htm), and edit Markdown (.md/.markdown) directly in the side panel with zero-cache live file scanning.",
+  "license": "MIT",
+  "author": "Office Viewer Contributors",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/katex": "^0.16.8",
+    "@types/markdown-it": "^14.2.0",
+    "@types/turndown": "^5.0.6",
+    "docx-preview": "^0.4.1",
+    "esbuild": "^0.28.2",
+    "jszip": "^3.10.2",
+    "katex": "^0.19.1",
+    "markdown-it": "^15.0.3",
+    "turndown": "^7.2.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "homepage": "https://github.com/dalu0415/antigravity-office-viewer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dalu0415/antigravity-office-viewer.git"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "office-viewer": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/server.mjs",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="docBlue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="xlsGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+  </defs>
+  <!-- Back sheet (Excel accent) -->
+  <rect x="44" y="16" width="68" height="84" rx="10" fill="url(#xlsGreen)" stroke="#ffffff" stroke-width="2.5"/>
+  <g stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round">
+    <line x1="68" y1="44" x2="98" y2="44"/>
+    <line x1="68" y1="58" x2="98" y2="58"/>
+    <line x1="68" y1="72" x2="98" y2="72"/>
+    <line x1="83" y1="34" x2="83" y2="82"/>
+  </g>
+  <!-- Front document (Word accent) -->
+  <path d="M18 32 C18 26.5 22.5 22 28 22 L66 22 L86 42 L86 102 C86 107.5 81.5 112 76 112 L28 112 C22.5 112 18 107.5 18 102 Z"
+        fill="url(#docBlue)" stroke="#ffffff" stroke-width="2.5"/>
+  <path d="M66 22 L66 38 C66 40.2 67.8 42 70 42 L86 42 Z" fill="#93c5fd"/>
+  <!-- Document lines -->
+  <g stroke="#ffffff" stroke-width="4.5" stroke-linecap="round">
+    <line x1="31" y1="58" x2="73" y2="58"/>
+    <line x1="31" y1="72" x2="73" y2="72"/>
+    <line x1="31" y1="86" x2="58" y2="86"/>
+  </g>
+</svg>

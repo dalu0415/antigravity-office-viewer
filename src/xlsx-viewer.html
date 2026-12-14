@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Excel Spreadsheet Viewer</title>
+  <style>
+    :root {
+      --bg-primary: var(--color-background-primary, #ffffff);
+      --bg-secondary: var(--color-background-secondary, #f5f6f8);
+      --bg-tertiary: var(--color-background-tertiary, #ebedf0);
+      --text-primary: var(--color-text-primary, #1f2328);
+      --text-secondary: var(--color-text-secondary, #59636e);
+      --border: var(--color-border-primary, #d8dee4);
+      --accent: #15803d;
+      --accent-hover: #166534;
+      --accent-soft: rgba(21, 128, 61, 0.14);
+      --font-ui: var(--font-sans, "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg-primary: var(--color-background-primary, #1e2025);
+        --bg-secondary: var(--color-background-secondary, #14161a);
+        --bg-tertiary: var(--color-background-tertiary, #2a2e36);
+        --text-primary: var(--color-text-primary, #e6edf3);
+        --text-secondary: var(--color-text-secondary, #9aa4b2);
+        --border: var(--color-border-primary, #30363d);
+        --accent: #4ade80;
+        --accent-hover: #22c55e;
+        --accent-soft: rgba(74, 222, 128, 0.16);
+      }
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-primary: var(--color-background-primary, #1e2025);
+      --bg-secondary: var(--color-background-secondary, #14161a);
+      --bg-tertiary: var(--color-background-tertiary, #2a2e36);
+      --text-primary: var(--color-text-primary, #e6edf3);
+      --text-secondary: var(--color-text-secondary, #9aa4b2);
+      --border: var(--color-border-primary, #30363d);
+      --accent: #4ade80;
+      --accent-hover: #22c55e;
+      --accent-soft: rgba(74, 222, 128, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg-primary); color: var(--text-primary);
+      font-family: var(--font-ui); font-size: 13px;
+    }
+
+    .app-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
+    .toolbar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 10px;
+      background: var(--bg-primary); border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .file-info { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px; }
+    .badge-xlsx {
+      display: inline-flex; padding: 1px 6px; border-radius: 4px; background: #15803d;
+      color: #ffffff; font-weight: 700; font-size: 10px; letter-spacing: 0.4px; flex-shrink: 0;
+    }
+    #file-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #file-meta { font-size: 11px; color: var(--text-secondary); white-space: nowrap; flex-shrink: 0; }
+    .search-box { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+    #search-input {
+      width: 150px; height: 26px; padding: 2px 8px; border: 1px solid var(--border);
+      border-radius: 5px; background: var(--bg-secondary); color: var(--text-primary);
+      font-size: 12px; font-family: inherit; outline: none;
+    }
+    #search-input:focus { border-color: var(--accent); background: var(--bg-primary); }
+
+    .tb-btn {
+      appearance: none; border: 1px solid var(--border); background: var(--bg-primary);
+      color: var(--text-primary); border-radius: 5px; padding: 3px 8px; height: 26px;
+      font-size: 12px; font-family: inherit; cursor: pointer; white-space: nowrap;
+    }
+    .tb-btn:hover:not(:disabled) { background: var(--bg-tertiary); }
+    .tb-btn:disabled { opacity: 0.45; cursor: default; }
+    .tb-btn.active {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
+    }
+
+    .formula-bar {
+      display: flex; align-items: center; gap: 6px; padding: 4px 10px;
+      background: var(--bg-secondary); border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    #cell-addr {
+      min-width: 48px; text-align: center; font-size: 11.5px; font-weight: 600;
+      color: var(--text-secondary); background: var(--bg-primary);
+      border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    #cell-formula {
+      flex: 1; height: 24px; border: 1px solid var(--border); border-radius: 4px;
+      background: var(--bg-primary); color: var(--text-primary); padding: 2px 8px;
+      font-size: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; outline: none;
+    }
+
+    .main-area { display: flex; flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    .table-wrap { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: auto; background: var(--bg-primary); }
+    #table-host { min-width: 100%; }
+    table.xlsx-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; width: max-content; min-width: 100%; }
+    table.xlsx-grid col.corner-col { width: 42px; }
+    table.xlsx-grid th, table.xlsx-grid td {
+      border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      padding: 4px 8px; max-width: 280px; white-space: pre-wrap; word-break: break-word; vertical-align: top;
+    }
+    .cell-clip {
+      max-height: 4.5em; overflow: hidden; display: -webkit-box;
+      -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    }
+    td.formula-uncalc { font-style: italic; color: var(--text-secondary); }
+    td.cell-err { color: #ef4444; font-weight: 600; }
+    td.merge-cont { border-top: 1px dashed var(--border); opacity: 0.85; }
+    table.xlsx-grid thead th {
+      position: sticky; top: 0; z-index: 4; background: var(--bg-secondary); color: var(--text-secondary);
+      font-weight: 600; text-align: center; font-size: 11px; user-select: none;
+    }
+    table.xlsx-grid th.corner-th { left: 0; z-index: 6; min-width: 42px; }
+    table.xlsx-grid td.row-num {
+      position: sticky; left: 0; z-index: 3; background: var(--bg-secondary); color: var(--text-secondary);
+      text-align: right; font-size: 11px; min-width: 42px; user-select: none;
+    }
+    table.xlsx-grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.xlsx-grid td.match { background: rgba(250, 204, 21, 0.3); }
+    table.xlsx-grid td.selected { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+    .empty-sheet { padding: 36px; text-align: center; color: var(--text-secondary); }
+
+    .pager-bar {
+      display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 10px;
+      background: var(--bg-secondary); border-top: 1px solid var(--border); font-size: 12px; flex-shrink: 0;
+    }
+    #xlsx-page-jump {
+      width: 44px; height: 24px; text-align: center; border: 1px solid var(--border);
+      border-radius: 5px; background: var(--bg-primary); color: var(--text-primary);
+      font-size: 12px; font-family: inherit; outline: none; -moz-appearance: textfield;
+    }
+    #xlsx-page-jump::-webkit-outer-spin-button,
+    #xlsx-page-jump::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+    @media (max-width: 680px) {
+      .toolbar { padding: 5px 8px; gap: 4px; }
+      .file-info { max-width: 170px; }
+      #file-meta { display: none; }
+      #search-input { width: 118px; }
+      .tb-btn { padding: 2px 6px; }
+      table.xlsx-grid th, table.xlsx-grid td { max-width: 190px; }
+    }
+    .sheet-bar {
+      display: flex; align-items: center; gap: 4px; padding: 4px 8px;
+      background: var(--bg-secondary); border-top: 1px solid var(--border); overflow-x: auto; flex-shrink: 0;
+    }
+    .sheet-tab {
+      appearance: none; border: 1px solid var(--border); background: var(--bg-primary);
+      color: var(--text-secondary); border-radius: 5px; padding: 3px 10px; font-size: 12px;
+      font-family: inherit; cursor: pointer; white-space: nowrap;
+    }
+    .sheet-tab:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+    .sheet-tab.active {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
+    }
+    .statusbar {
+      display: flex; align-items: center; justify-content: space-between; padding: 4px 12px;
+      font-size: 11px; color: var(--text-secondary); background: var(--bg-primary);
+      border-top: 1px solid var(--border); flex-shrink: 0;
+    }
+
+    .state-overlay {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: var(--bg-secondary); padding: 20px; z-index: 20; overflow-y: auto;
+    }
+    .state-card {
+      max-width: 460px; width: 100%; background: var(--bg-primary); border: 1px solid var(--border);
+      border-radius: 10px; padding: 22px 24px; text-align: center;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    .state-card.large-card { max-width: 640px; text-align: left; margin: auto; }
+    .state-badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; margin-bottom: 8px;
+    }
+    .spinner {
+      width: 24px; height: 24px; border: 3px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; margin: 0 auto 10px; animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .progress-track {
+      width: 100%; height: 6px; border-radius: 999px; background: var(--bg-tertiary);
+      overflow: hidden; margin-top: 12px;
+    }
+    .progress-fill { height: 100%; background: var(--accent); transition: width 0.12s ease; }
+
+    .state-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; word-break: break-all; }
+    .state-sub, .state-detail { font-size: 12.5px; color: var(--text-secondary); line-height: 1.55; word-break: break-word; }
+
+    .lf-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .lf-label { font-weight: 600; font-size: 12px; margin-bottom: 8px; }
+    .lf-muted { font-size: 12px; color: var(--text-secondary); }
+    .lf-matches { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+    .lf-match-item {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-secondary);
+    }
+    .lf-match-info { min-width: 0; flex: 1; }
+    .lf-match-name { font-weight: 600; font-size: 12.5px; word-break: break-all; }
+    .lf-size {
+      display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px;
+      background: var(--bg-tertiary); font-size: 11px; color: var(--text-secondary);
+    }
+    .lf-match-path {
+      font-size: 11px; color: var(--text-secondary); margin-top: 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .lf-match-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .lf-path-row { display: flex; gap: 6px; }
+    .lf-path-row input {
+      flex: 1; height: 30px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--bg-secondary); color: var(--text-primary); font-size: 12px; font-family: inherit; outline: none;
+    }
+    .lf-path-row input:focus { border-color: var(--accent); background: var(--bg-primary); }
+    .lf-dropzone {
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+      border: 1.5px dashed var(--border); border-radius: 8px; background: var(--bg-secondary);
+      color: var(--text-secondary); font-size: 12.5px; cursor: pointer;
+    }
+    .lf-dropzone:hover, .lf-dropzone.drag-over {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--accent);
+    }
+    .btn-primary, .btn-secondary, .btn-ghost {
+      appearance: none; border-radius: 6px; padding: 5px 11px; font-size: 12px; font-family: inherit; cursor: pointer;
+    }
+    .btn-primary { border: 1px solid var(--accent); background: var(--accent); color: #ffffff; font-weight: 600; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); }
+    .btn-secondary:hover { background: var(--bg-tertiary); }
+    .btn-ghost { border: 1px solid transparent; background: transparent; color: var(--text-secondary); }
+    .btn-ghost:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+
+    .lf-hint {
+      margin-top: 8px; padding: 6px 9px; border-radius: 6px; background: var(--bg-secondary);
+      border: 1px solid var(--border); font-size: 11.5px; color: var(--text-secondary); line-height: 1.5;
+    }
+    .lf-header-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .lf-scope-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+    .lf-scope-tag {
+      padding: 1px 7px; border-radius: 999px; background: var(--accent-soft);
+      color: var(--accent); font-size: 11px; font-weight: 600;
+    }
+    .lf-mini-btn {
+      appearance: none; border: 1px solid var(--border); background: var(--bg-primary);
+      color: var(--text-secondary); border-radius: 999px; padding: 1px 8px;
+      font-size: 11px; font-family: inherit; cursor: pointer;
+    }
+    .lf-mini-btn:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+    .lf-filter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .lf-filter-row input {
+      flex: 1; height: 28px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--bg-secondary); color: var(--text-primary); font-size: 12px; font-family: inherit; outline: none;
+    }
+    .lf-filter-row input:focus { border-color: var(--accent); background: var(--bg-primary); }
+    .lf-matches { max-height: 290px; }
+    .lf-match-card { flex-direction: column; align-items: stretch; gap: 5px; padding: 10px 11px; border-radius: 8px; }
+    .lf-match-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .lf-size.large { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .lf-time { font-size: 11px; color: var(--text-secondary); margin-left: auto; font-variant-numeric: tabular-nums; }
+    .lf-match-tail { font-size: 12px; font-weight: 600; color: var(--text-primary); word-break: break-all; line-height: 1.4; }
+    .lf-match-fullpath { font-size: 11px; color: var(--text-secondary); word-break: break-all; white-space: normal; line-height: 1.4; }
+    .lf-pin-btn { margin-left: auto; font-size: 11.5px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="toolbar">
+      <div class="file-info">
+        <span class="badge-xlsx">XLSX</span>
+        <span id="file-name">Excel 工作簿</span>
+        <span id="file-meta"></span>
+      </div>
+
+      <div class="search-box">
+        <button id="btn-files" class="tb-btn" title="实时扫描工作区与邻近目录文件（零缓存）">文件</button>
+        <button id="btn-refresh" class="tb-btn" title="从磁盘重新读取最新版工作簿 (F5 / Ctrl+R)">刷新</button>
+        <input id="search-input" type="search" placeholder="搜索单元格 (Ctrl+F)" />
+        <button id="btn-filter-only" class="tb-btn" title="仅显示包含搜索关键词的行">仅看匹配行</button>
+        <button id="btn-copy-tsv" class="tb-btn" title="复制当前工作表为制表符分隔文本">复制表格</button>
+      </div>
+    </div>
+
+    <div class="formula-bar">
+      <span id="cell-addr">A1</span>
+      <input id="cell-formula" type="text" readonly placeholder="点击任意单元格查看完整内容或公式" />
+    </div>
+
+    <div id="main-area" class="main-area">
+      <div id="table-wrap" class="table-wrap">
+        <div id="table-host"></div>
+        <div id="state-overlay" class="state-overlay"></div>
+      </div>
+    </div>
+
+    <div id="pager-bar" class="pager-bar hidden">
+      <button id="btn-prev-page" class="tb-btn">‹</button>
+      <input id="xlsx-page-jump" type="number" min="1" value="1" title="输入页码回车跳转" />
+      <span id="page-info"></span>
+      <button id="btn-next-page" class="tb-btn">›</button>
+    </div>
+
+    <div id="sheet-tabs" class="sheet-bar"></div>
+
+    <div class="statusbar">
+      <span id="status-left">就绪</span>
+      <span id="status-right">离线只读预览 · Office Viewer v1.8.0</span>
+    </div>
+  </div>
+  <!-- INLINE_SCRIPT -->
+</body>
+</html>
